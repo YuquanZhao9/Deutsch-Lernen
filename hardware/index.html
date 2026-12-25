@@ -40,6 +40,9 @@ h1,.big,.de{hyphens:auto;overflow-wrap:break-word}.card{min-height:230px;display
 a{color:var(--blue)}
 @media(min-width:700px){h1{font-size:40px}}
 #toast{position:fixed;inset:auto 16px calc(72px + env(safe-area-inset-bottom));max-width:728px;margin:auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:6px;z-index:3}#toast:empty{display:none}
+article{border-top:1px solid var(--line);padding:22px 0 24px}article h2{margin:0;display:flex;gap:10px;align-items:baseline}article h2 span{flex:1}article h2 i{font-style:normal;font-weight:400;font-size:14px;color:var(--dim);flex:none}article .de{margin:4px 0 10px}
+article textarea{min-height:58px;field-sizing:content;resize:none}article label{font-size:15px;color:var(--dim)}.msg:empty{display:none}details{margin:10px 0}summary{cursor:pointer;padding:10px 0;color:var(--blue)}
+article .row>button{flex:0 1 auto;padding:8px 13px}article .big{font-size:23px;line-height:1.3;font-weight:600;margin:0}.group{margin-top:36px}
 </style></head><body>
 <main id="app"><p>正在打开…</p></main>
 <div id="toast" role="status"></div>
@@ -49,21 +52,21 @@ a{color:var(--blue)}
 const $=s=>document.querySelector(s),app=$('#app'),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const DAY=864e5,WAIT=[3,7,21],NAME=['不会','半会','会了'],byId=Object.fromEntries([...Q,...V,...S].map(x=>[x.id,x]));
 let store={};try{store=JSON.parse(localStorage.hwde||'{}')}catch(e){}
-// marks：{题号:{g:0-2,t:时间}}，德语讲答案的题号前面加 "d"；ans：{题号:{t,v:[{a,f}]}}；drafts：没写完的答案
+// marks：{题号:{g:0-2,t:时间}}，德语讲答案的题号前面加 "d"，词汇例句拼句子前面加 "s"；ans：{题号:{t,v:[{t,a,f}]}}；drafts：没写完的答案
 const st={marks:store.marks||{},ans:store.ans||{},drafts:store.drafts||{}};
 const local=()=>{try{localStorage.hwde=JSON.stringify(st)}catch(e){}};
-let v={tab:'today'},group='T',find='',only=false,deck=null;
+let tab='today',group='T',find='',only=false,sub='speak',cat='全部',sync='';
+const shown={},msgs={},open={},puz={};   // 每张卡片自己的状态：答案展开、提示、词卡翻开、拼句子
 
-/* ---- 保存在本机；恢复备份时按时间合并 ---- */
+/* ---- 保存，按时间合并 ---- */
 const merge=(a,b)=>{for(const k in b||{})if(!a[k]||b[k].t>a[k].t)a[k]=b[k]};
-const saveMarks=local;
 const joinAns=(k,o)=>{const m={};for(const x of[...(o?.v||[]),...(st.ans[k]?.v||[])])m[x.t]=x;const l=Object.values(m).sort((a,b)=>a.t-b.t).slice(-6);if(l.length)st.ans[k]={t:l.at(-1).t,v:l}};
-const saveAns=local;
+const saveMarks=local,saveAns=local;
 const mark=(k,g)=>{st.marks[k]={g,t:Date.now()};saveMarks()};
 const due=k=>{const m=st.marks[k];return m&&m.t+WAIT[m.g]*DAY<Date.now()+DAY/2};
 const tag=k=>{const m=st.marks[k];return m?`<i class="g${m.g}">${due(k)?'该复习':NAME[m.g]}</i>`:'<i>没做</i>'};
 
-/* ---- 朗读和听写 ---- */
+/* ---- 朗读 ---- */
 const toast=t=>{const e=$('#toast');e.textContent=t;clearTimeout(e.t);e.t=setTimeout(()=>e.textContent='',5000)};
 const say=async(t,slow)=>{t=t.replace(/ \/ /g,', ').replace(/…/g,'');
  try{const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';u.rate=slow?.7:.95;const d=speechSynthesis.getVoices().find(x=>x.lang.startsWith('de'));if(d)u.voice=d;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){toast('这个浏览器不能朗读。换手机自带的浏览器打开试试。')}};
@@ -88,36 +91,63 @@ ${box('adc',158,218,68,42,'ADC','')}${box('mcu',248,206,100,54,'µController','�
 const pickToday=()=>{const d=[...Q].filter(q=>due(q.id)).sort((a,b)=>st.marks[a.id].t-st.marks[b.id].t),today=new Date().toDateString(),n=Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/DAY),gs='BADCE';
  const fresh=[];for(let i=0;fresh.length<5&&i<150;i++){const g=gs[(n+i)%5],l=Q.filter(q=>q.g==g),q=l[(n+Math.floor(i/5)*7)%l.length];if(!fresh.includes(q)&&(!st.marks[q.id]||new Date(st.marks[q.id].t).toDateString()==today))fresh.push(q)}
  return[d.slice(0,10),fresh]};
-const li=(q,m='')=>`<li><button data-open="${q.id}" data-m="${m}"><b>${esc(q.z)}</b>${tag((m?'d':'')+q.id)}</button></li>`;
-const home=()=>{const[d,f]=pickToday(),T=Q.filter(q=>q.g=='T'),todo=T.filter(q=>!st.marks[q.id]);
-return`<h1>硬件与德语练习</h1><p class="dim">电流是怎么测出来的？点图里的元件，听德语说法。</p>${fig()}<div id="cap">${cap()}</div>
-${todo.length?`<h2>基础七题：还有 ${todo.length} 题没答</h2><ul>${todo.map(q=>li(q)).join('')}</ul>`:''}
-${d.length?`<h2>该复习的 ${d.length} 题</h2><ul>${d.map(q=>li(q)).join('')}</ul>`:''}
-<h2>今天的 5 道新题</h2><ul>${f.map(q=>li(q)).join('')}</ul>
-<h2>进度</h2>${bars()}<p class="dim">蓝条是标了“会了”的题。不会的 3 天后再出现，半会 7 天，会了 21 天。</p><h2>备份进度</h2><p class="dim">进度只存在这台设备的这个浏览器里。换手机或清理浏览器数据之前，先复制一份。</p><div class="row"><button id="bkup">复制备份</button><button id="rest">恢复备份</button></div><div id="restbox" hidden><label for="bk">把备份粘贴到这里</label><textarea id="bk"></textarea><div class="row"><button class="main" id="restok">恢复</button></div></div>`};
 const bars=()=>[...Object.keys(G).map(g=>[G[g],Q.filter(q=>q.g==g).map(q=>q.id)]),['德语词汇',V.map(x=>x.id)],['拼句子',[...S,...V.filter(x=>sOk(x))].map(x=>x.id.startsWith('S')?x.id:'s'+x.id)],['用德语讲',Q.map(q=>'d'+q.id)]].map(([n,l])=>{const k=l.filter(i=>st.marks[i]?.g==2).length;return`<div class="bar">${n}<span><u style="width:${k/l.length*100}%"></u></span><em>${k} / ${l.length}</em></div>`}).join('');
 
-/* ---- 硬件题列表 ---- */
-const listQ=m=>{const f=find.trim().toLowerCase();return Q.filter(q=>(f?(q.z+q.q+q.zh+q.de+q.en).toLowerCase().includes(f):q.g==group)&&(!only||(st.marks[(m?'d':'')+q.id]?.g<2)))};
-const rows=m=>{const l=listQ(m);return l.length?l.map(q=>li(q,m)).join(''):'<li class="dim" style="padding:16px 0">这里没有题。换个分类，或关掉“只看不会的”。</li>'};
-const filt=m=>`<label class="dim" for="find">搜索全部题目</label><input id="find" type="search" placeholder="例如 Buck、纹波、Shunt" value="${esc(find)}">
-<div class="scroll">${Object.keys(G).map(g=>`<button data-g="${g}" aria-pressed="${g==group&&!find}">${G[g]}</button>`).join('')}</div>
-<div class="row"><button data-only="1" aria-pressed="${only}">只看不会的</button><button data-rand="${m}">随机来一题</button></div><ul id="rows">${rows(m)}</ul>`;
-
-/* ---- 做一道题 ---- */
+/* ---- 一题一张卡片，直接在页面里作答 ---- */
 const shape=q=>{const s=q.q;return q.id=='T1'?['先说选哪个，再用数字说原因','Ich wähle …, weil …','我选……，因为……']:/Unterschied|\boder\b|[Ww]ann nehm/.test(s)?['先说最大的区别，再各说一句什么时候用','Der Hauptunterschied ist, dass …','最大的区别是……']:/gehen Sie|Schritt|Was tun|Was machen|[Ff]inden|testen Sie|prüf|messen Sie/.test(s)?['按步骤讲，不倒回去，说完就停','Zuerst …, danach …, und zum Schluss …','先……，然后……，最后……']:/^Warum|[Ww]arum/.test(s)?['第一句就是原因，再补一个后果','…, weil …','……，因为……']:['是什么，有什么用，在这里做什么','Das ist …, und es dient dazu, … zu …','这是……，用来……']};
-const quest=()=>{const q=byId[v.id],k=(v.m?'d':'')+q.id,a=st.ans[k],h=shape(q),dg=v.m;
-return`<button data-back="1">返回列表</button><p class="dim" style="margin-top:18px">${G[q.g]}，${dg?'用德语讲':'中文或德语答都行'}</p>
-<h1 style="font-size:27px" lang="${dg?'de':'zh-CN'}">${dg?esc(q.q):esc(q.z)}</h1>${dg?`<p>${esc(q.zq||q.z)}</p>`:`${q.zq?`<p>${esc(q.zq)}</p>`:''}<p class="de" lang="de">${esc(q.q)}</p>`}
-<div class="row">${spk(q.q,'听题目')}</div>
-${dg?`<div class="ans"><h3>怎么讲</h3><p>第一句先给结论。${h[0]}。</p><p class="de" lang="de">${h[1]}</p><p class="dim">${h[2]}</p></div>`:''}
-<label for="draft">${a?.v.length?'再答一次':'你的回答'}</label><textarea id="draft" placeholder="${dg?'点手机键盘上的麦克风说德语，或打字':'打字，或点手机键盘上的麦克风说。不会就写“不会”'}">${esc(st.drafts[k]||'')}</textarea>
-<div class="row">${dg?'<button id="clock">计时 60 秒</button>':''}<button class="main" id="check" >保存回答，看答案</button><button id="copy">复制给 AI 批改</button><button id="show">${v.show?'收起答案':'看答案'}</button></div>
-<p class="dim" id="msg" role="status">${esc(v.msg||'')}</p>
-${v.show?`<div class="ans"><h3>德语说法</h3><p class="de" lang="de">${esc(q.de)}</p><div class="row">${spk(q.de)}</div><h3>中文</h3><p>${esc(q.zh)}</p>${q.f?`<h3>可能的追问</h3><p>${esc(q.f)}</p>`:''}${q.en?`<h3>英语</h3><p lang="en">${esc(q.en)}</p>`:''}</div>`:''}
-<h2>这题现在算</h2><div class="row">${NAME.map((n,i)=>`<button data-mark="${i}" aria-pressed="${st.marks[k]?.g==i}">${n}</button>`).join('')}</div>
-<div class="row"><button data-next="1">下一题</button>${dg?'':`<button data-open="${q.id}" data-m="1">这题用德语讲</button>`}</div>
-${a?.v.length?`<h2>回答记录</h2>${[...a.v].reverse().map(x=>`<p class="dim">${new Date(x.t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</p><p style="white-space:pre-wrap">${esc(x.a)}</p>${x.f?`<div class="fb">${esc(x.f)}</div>`:''}`).join('')}`:''}`};
+const qOf=k=>byId[k.replace(/^[ds]/,'')];
+const marksRow=k=>`<div class="row" role="group" aria-label="这题现在算">${NAME.map((n,i)=>`<button data-mark="${i}" aria-pressed="${st.marks[k]?.g==i}">${n}</button>`).join('')}</div>`;
+const past=x=>`<p class="dim">${new Date(x.t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</p><p style="white-space:pre-wrap">${esc(x.a)}</p>${x.f?`<div class="fb">${esc(x.f)}</div>`:''}`;
+const ask=k=>{const q=qOf(k),dg=k[0]=='d',a=st.ans[k]?.v||[],h=shape(q),last=a.at(-1);let live='',act='<button class="main" data-check="1">保存，看答案</button><button data-copy="1">复制给 AI 批改</button>',mic='';
+return`<h2><span ${dg?'lang="de"':''}>${esc(dg?q.q:q.z)}</span>${tag(k)}</h2>${dg?`<p>${esc(q.zq||q.z)}</p>`:`${q.zq?`<p>${esc(q.zq)}</p>`:''}<p class="de" lang="de">${esc(q.q)}</p>`}
+${dg?`<p class="dim">第一句先给结论。${h[0]}。<br><span lang="de">${h[1]}</span>（${h[2]}）</p>`:''}
+<textarea id="t-${k}" rows="2" aria-label="你的回答" placeholder="${dg?'点键盘上的麦克风说德语，或打字':'在这里答，不会就写“不会”'}">${esc(st.drafts[k]||'')}</textarea>
+<div class="row">${mic}${act}<button data-show="1" aria-expanded="${!!shown[k]}">${shown[k]?'收起答案':'看答案'}</button><button data-say="${esc(q.q)}">听题目</button>${dg?'<button data-clock="1">计时 60 秒</button>':''}</div>
+<p class="dim msg" role="status">${esc(msgs[k]||'')}</p>${live}
+${last&&!live?`<p class="dim">你上次的回答</p>${past(last)}${a.length>1?`<details><summary>更早的 ${a.length-1} 次回答</summary>${a.slice(0,-1).reverse().map(past).join('')}</details>`:''}`:''}
+${shown[k]?`<div class="ans"><h3>德语说法</h3><p class="de" lang="de">${esc(q.de)}</p><div class="row">${spk(q.de)}</div><h3>中文</h3><p>${esc(q.zh)}</p>${q.f?`<h3>可能的追问</h3><p>${esc(q.f)}</p>`:''}${q.en?`<h3>英语</h3><p lang="en">${esc(q.en)}</p>`:''}</div>`:''}
+${shown[k]||last||st.marks[k]?`<p class="dim">这题现在算</p>${marksRow(k)}`:''}`};
+const word=k=>{const x=byId[k];return`<h2><span>${esc(x.z)}</span>${tag(k)}</h2>${open[k]?`<p class="big" lang="de" style="color:var(--red);margin-top:8px">${esc(x.d)}</p><p class="de" lang="de">${esc(x.s)}</p><p class="dim">${esc(x.sz)}</p><div class="row">${spk(x.d+'. '+x.s)}</div>${marksRow(k)}`:'<div class="row"><button data-flip="1">翻开看德语</button></div>'}`};
+const shuffle=l=>{l=[...l];for(let i=l.length;i>1;){const j=Math.random()*i--|0;[l[i],l[j]]=[l[j],l[i]]}return l};
+const sOk=x=>{const n=x.s.replace(/…/,'').split(' ').length;return n>=5&&n<=10&&x.c!='救场句'};
+const sent=k=>k[0]=='S'?byId[k]:{id:k,d:qOf(k).s,z:qOf(k).sz,t:''};
+const deal=k=>{const w=sent(k).d.replace(/[.?!]$/,'').split(' '),pool=shuffle(w.map((_,i)=>i));if(pool.every((a,i)=>a==i))pool.reverse();return puz[k]={w,pool,got:[],res:'',tried:puz[k]?.tried}};
+const build=k=>{const x=sent(k),p=puz[k]||deal(k),w=i=>esc(p.w[i]);
+return`<h2><span>${esc(x.z)}</span>${tag(k)}</h2><div class="words line" lang="de">${p.got.map((i,n)=>`<button data-off="${n}" ${p.res&&p.w[i]!=p.w[n]?'style="border-color:var(--red);color:var(--red)"':''}>${w(i)}</button>`).join('')}</div>${p.res?`<div class="ans"><h3>${p.res=='ok'?'对了':'和标准句子不一样'}</h3><p class="de" lang="de">${esc(x.d)}</p>${p.res=='ok'?'':'<p class="dim">德语语序有时不止一种。重点看动词的位置。</p>'}${x.t?`<p>${esc(x.t)}</p>`:''}<div class="row">${spk(x.d)}${p.res=='ok'?'':'<button data-redo="1">重拼一次</button>'}</div></div>`:`<div class="words" lang="de">${p.pool.map((i,n)=>`<button data-on="${n}">${w(i)}</button>`).join('')}</div>`}`};
+const kind=k=>/^[sS]/.test(k)?build(k):k[0]=='V'?word(k):ask(k);
+const card=k=>`<article id="c-${k}" data-k="${k}">${kind(k)}</article>`;
+const patch=k=>{const e=document.getElementById('c-'+k);if(e){e.innerHTML=kind(k);fit(e)}};
+const fit=e=>{if(!CSS.supports('field-sizing','content'))e.querySelectorAll('textarea').forEach(t=>{t.style.height='auto';t.style.height=t.scrollHeight+4+'px'})};
+
+/* ---- 一页往下滑：先放 12 张，快到底时自动接着放 ---- */
+let feed=[],shownN=0;const seen=new IntersectionObserver(e=>{if(e[0].isIntersecting)more()},{rootMargin:'1500px'});
+const more=(n=12)=>{const f=$('#feed');if(!f)return;const l=feed.slice(shownN,shownN+n);shownN+=l.length;const t=document.createElement('template');t.innerHTML=l.map(x=>x.h?`<h2 class="group">${x.h}</h2>`:card(x)).join('');f.append(t.content);fit(f);const e=$('#end');seen.disconnect();if(shownN<feed.length){e.textContent='';seen.observe(e)}else e.textContent=feed.length?'这一页到底了。':'这里没有题。换个分类，或关掉“只看不会的”。'};
+const start=l=>{feed=l;shownN=0;$('#feed').innerHTML='';more()};
+const rank=k=>{const m=st.marks[k];return!m?1:due(k)?0:m.g==2?3:2};
+const order=l=>[...l].sort((a,b)=>rank(a)-rank(b));
+const listQ=()=>{const f=find.trim().toLowerCase(),p=tab=='deutsch'?'d':'';return order(Q.filter(q=>f?(q.z+q.q+q.zh+q.de+q.en).toLowerCase().includes(f):q.g==group).map(q=>p+q.id).filter(k=>!only||st.marks[k]?.g<2))};
+const list=()=>{if(tab=='today'){const[d,f]=pickToday(),T=Q.filter(q=>q.g=='T'&&!st.marks[q.id]),D=d.filter(q=>!T.includes(q)),F=f.filter(q=>!D.includes(q)),sec=(h,l)=>l.length?[{h},...l.map(q=>q.id)]:[];return[...sec(`${G.T=='基础七题'?'基础七题':'每日训练'}：还有 ${T.length} 题没答`,T),...sec(`该复习的 ${D.length} 题`,D),...sec('今天的 5 道新题',F)]}
+ if(tab=='hardware'||sub=='speak')return listQ();
+ if(sub=='words')return order(shuffle(V.filter(x=>cat=='全部'||x.c==cat)).map(x=>x.id));
+ return order(shuffle([...S.map(x=>x.id),...V.filter(sOk).map(x=>'s'+x.id)]))};
+const cats=['全部',...new Set(V.map(x=>x.c))];
+const filt=()=>`<input id="find" type="search" aria-label="搜索全部题目" placeholder="搜索，例如 Buck、纹波、Shunt" value="${esc(find)}"><div class="scroll">${Object.keys(G).map(g=>`<button data-g="${g}" aria-pressed="${g==group&&!find}">${G[g]}</button>`).join('')}<button data-only="1" aria-pressed="${only}">只看不会的</button></div>`;
+const body='<div id="feed"></div><p class="dim" id="end"></p>';
+const tail=()=>`<h2>电流是怎么测出来的</h2><p class="dim">点图里的元件，听德语说法。</p>${fig()}<div id="cap">${cap()}</div><h2>进度</h2><div id="bars">${bars()}</div><p class="dim">蓝条是标了“会了”的题。不会的 3 天后再出现，半会 7 天，会了 21 天。</p>
+<h2>备份进度</h2><p class="dim">进度只存在这台设备的这个浏览器里。换手机或清理浏览器数据之前，先复制一份。</p><div class="row"><button id="bkup">复制备份</button><button id="rest">恢复备份</button></div><div id="restbox" hidden><label for="bk">把备份粘贴到这里</label><textarea id="bk"></textarea><div class="row"><button class="main" id="restok">恢复</button></div></div>`;
+const at={};let here='';const place=()=>tab=='deutsch'?tab+sub:tab;
+// 切换栏目时记住滑到哪里，回来接着做
+const render=top=>{const key=place(),old=!top&&at[key];
+ app.innerHTML=tab=='today'?`<h1>硬件与德语练习</h1><p class="dim">往下滑，直接在题目下面作答。</p>${body}${tail()}`:tab=='hardware'?`<h1>硬件题</h1><p class="dim">共 ${Q.length} 题，往下滑直接答。该复习和没做过的排在前面。</p>${filt()}${body}`:`<h1>硬件德语</h1><div class="scroll">${[['speak','讲出来'],['build','拼句子'],['words','词汇']].map(([k,n])=>`<button data-sub="${k}" aria-pressed="${sub==k}">${n}</button>`).join('')}</div>${sub=='speak'?`<p class="dim">每题用德语讲，最多 60 秒。</p><details><summary>忘词时说这三句</summary>${V.filter(x=>x.c=='救场句').map(x=>`<p class="de" lang="de">${esc(x.s)}</p><p class="dim">${esc(x.sz)}</p>`).join('')}</details>${filt()}`:sub=='words'?`<p class="dim">先自己说出德语和冠词，再翻开。</p><div class="scroll">${cats.map(c=>`<button data-cat="${c}" aria-pressed="${c==cat}">${c}</button>`).join('')}</div>`:'<p class="dim">按顺序点单词拼成句子。点错了，点上面的词退回。</p>'}${body}`;
+ document.querySelectorAll('nav a').forEach(a=>a.hash=='#'+tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+ here=key;if(old){feed=old.feed;shownN=0;more(old.n)}else start(list());scrollTo(0,old?old.y:0)};
+const leave=()=>{if(here)at[here]={feed,n:shownN,y:scrollY}};
+const route=()=>{leave();const h=location.hash.slice(1),m=h.match(/^([dq])-(\w+)$/),q=m&&byId[m[2].toUpperCase()];
+ if(q?.q){tab=m[1]=='d'?'deutsch':'hardware';sub='speak';group=q.g;find='';only=false;render(1);const k=(m[1]=='d'?'d':'')+q.id;more(99);return document.getElementById('c-'+k)?.scrollIntoView()}
+ tab=['hardware','deutsch'].includes(h)?h:'today';render()};
+addEventListener('hashchange',route);
+
+/* ---- 批改、保存回答 ---- */
 const prompt=(q,text,prev,dg)=>`${dg?`Du bist Deutschtrainer für einen Elektronik-Lernenden (Muttersprache Chinesisch, Deutsch B2/C1). Er übt, Technik auf Deutsch klar zu erklären. Schreibe die Rückmeldung auf Chinesisch, einfach und kurz. Jeder deutsche Satz, den du schreibst, bekommt eine chinesische Übersetzung in Klammern.
 Gib genau diese Teile aus, jeder mit der chinesischen Überschrift in einer eigenen Zeile:
 结论：第一句有没有直接给出结论，内容对不对（一句话）
@@ -139,68 +169,40 @@ Die Antwort kann aus Spracheingabe stammen: offensichtliche Erkennungsfehler, Gr
 参考（中文）：${q.zh}
 ${prev?`他上一次的回答：${prev.a}\n上一次的批改：${prev.f||'无'}\n如果这次改进了，先说改进了哪里。\n`:''}他这次的回答：${text}
 </data>`;
-const check=async()=>{const q=byId[v.id],dg=v.m,k=(dg?'d':'')+q.id,text=$('#draft').value.trim();
- if(!text){v.msg='先写一句再交，不会就写“不会”。';$('#msg').textContent=v.msg;return}
- const f='';
- {st.ans[k]={t:Date.now(),v:[...(st.ans[k]?.v||[]),{t:Date.now(),a:text,f}].slice(-6)};delete st.drafts[k];saveAns(k)}
- local();if(v.id==q.id&&v.m==dg){v.show=true;v.msg='已保存。对照答案给自己标一下。';render(1)}};
-let clock=0,ct;
-const runClock=()=>{clearInterval(ct);if(clock){clock=0;$('#clock').textContent='计时 60 秒';return}clock=Date.now();ct=setInterval(()=>{const b=$('#clock'),s=60-Math.floor((Date.now()-clock)/1000);if(!b){clearInterval(ct);clock=0;return}b.textContent=s>0?`还剩 ${s} 秒，点一下停`:'时间到，收尾';if(s<=0){clearInterval(ct);clock=0}},250);$('#clock').textContent='还剩 60 秒，点一下停'};
+const area=k=>document.getElementById('t-'+k);
+const say1=(k,t)=>{msgs[k]=t;const e=document.querySelector(`#c-${k} .msg`);if(e)e.textContent=t};
+const check=async k=>{const q=qOf(k),dg=k[0]=='d',text=area(k).value.trim();if(!text)return say1(k,'先写一句再交，不会就写“不会”。');let f='';
+ const now=area(k)?.value.trim();st.ans[k]={t:Date.now(),v:[...(st.ans[k]?.v||[]),{t:Date.now(),a:text,f}].slice(-6)};if(!now||now==text)delete st.drafts[k];saveAns(k);local();if(!f)shown[k]=true;msgs[k]=f?'批改好了，看完给自己标一下。':'已保存。对照答案给自己标一下。';patch(k)};
+let clock=0,ct,cb;
+const runClock=b=>{clearInterval(ct);if(cb&&cb.isConnected)cb.textContent='计时 60 秒';if(clock&&cb==b){clock=0;return}cb=b;clock=Date.now();const f=()=>{const s=60-Math.floor((Date.now()-clock)/1000);b.textContent=s>0?`还剩 ${s} 秒，点一下停`:'时间到，收尾';if(s<=0||!b.isConnected){clearInterval(ct);clock=0}};ct=setInterval(f,250);f()};
 
-/* ---- 硬件德语 ---- */
-const sOk=x=>{const n=x.s.replace(/…/,'').split(' ').length;return n>=5&&n<=10&&x.c!='救场句'};
-const shuffle=l=>{l=[...l];for(let i=l.length;i>1;){const j=Math.random()*i--|0;[l[i],l[j]]=[l[j],l[i]]}return l};
-const order=(l,key)=>{const r=x=>{const m=st.marks[key(x)];return!m?1:due(key(x))?0:m.g==2?3:2};return shuffle(l).sort((a,b)=>r(a)-r(b))};
-let sub='speak',cat='全部';
-const cats=['全部',...new Set(V.map(x=>x.c))];
-const newDeck=()=>{deck=sub=='words'?{l:order(V.filter(x=>cat=='全部'||x.c==cat),x=>x.id),i:0,open:false}:{l:order([...S,...V.filter(sOk).map(x=>({id:'s'+x.id,d:x.s,z:x.sz,t:''}))],x=>x.id),i:0};if(sub=='build')deal()};
-const deal=()=>{const x=deck.l[deck.i],w=x.d.replace(/[.?!]$/,'').split(' ');deck.w=w;deck.pool=shuffle(w.map((_,i)=>i));if(deck.pool.every((a,i)=>a==i))deck.pool.reverse();deck.got=[];deck.res=''};
-const german=()=>`<h1>硬件德语</h1><div class="scroll">${[['speak','讲出来'],['build','拼句子'],['words','词汇']].map(([k,n])=>`<button data-sub="${k}" aria-pressed="${sub==k}">${n}</button>`).join('')}</div>${sub=='speak'?`<p>选一题，用德语讲，最多 60 秒。讲完对照答案，再讲一遍。</p><details><summary>忘词时说这三句</summary>${V.filter(x=>x.c=='救场句').map(x=>`<p class="de" lang="de">${esc(x.s)}</p><p class="dim">${esc(x.sz)}</p>`).join('')}</details>${filt('1')}`:sub=='words'?words():build()}`;
-const words=()=>{const x=deck.l[deck.i],n=deck.l.length;return`<div class="scroll">${cats.map(c=>`<button data-cat="${c}" aria-pressed="${c==cat}">${c}</button>`).join('')}</div>${x?`<p class="dim">第 ${deck.i+1} 个，共 ${n} 个。先自己说出德语和冠词，再翻开。</p><div class="card"><p class="big">${esc(x.z)}</p>${deck.open?`<p class="big" lang="de" style="color:var(--red);margin-top:14px">${esc(x.d)}</p><p class="de" lang="de">${esc(x.s)}</p><p class="dim">${esc(x.sz)}</p>`:''}</div>${deck.open?`<div class="row">${spk(x.d+'. '+x.s)}</div><div class="row">${NAME.map((m,i)=>`<button data-vmark="${i}">${m}</button>`).join('')}</div>`:'<div class="row"><button class="main" id="flip">翻开</button></div>'}`:done()}`};
-const done=()=>'<div class="card"><p class="big">这一轮练完了</p></div><div class="row"><button class="main" id="again">再来一轮</button></div>';
-const build=()=>{const x=deck.l[deck.i];if(!x)return done();const w=i=>esc(deck.w[i]);
-return`<p class="dim">第 ${deck.i+1} 句，共 ${deck.l.length} 句。按顺序点单词，点错了点上面的词退回。</p><p style="font-size:21px">${esc(x.z)}</p><div class="words line" lang="de">${deck.got.map((i,n)=>`<button data-off="${n}" ${deck.res&&i!=n&&deck.w[i]!=deck.w[n]?'style="border-color:var(--red);color:var(--red)"':''}>${w(i)}</button>`).join('')}</div><div class="words" lang="de">${deck.pool.map((i,n)=>`<button data-on="${n}">${w(i)}</button>`).join('')}</div>
-${deck.res?`<div class="ans"><h3>${deck.res=='ok'?'对了':'和标准句子不一样'}</h3><p class="de" lang="de">${esc(x.d)}</p>${deck.res=='ok'?'':'<p class="dim">德语语序有时不止一种。重点看动词的位置。</p>'}${x.t?`<p>${esc(x.t)}</p>`:''}<div class="row">${spk(x.d)}</div></div><div class="row"><button class="main" id="nexts">下一句</button>${deck.res=='ok'?'':'<button id="redo">重拼一次</button>'}</div>`:''}`};
-const settle=()=>{if(deck.pool.length)return;const x=deck.l[deck.i],ok=deck.got.every((i,n)=>deck.w[i]==deck.w[n]);if(!deck.tried)mark(x.id,ok?2:0);deck.tried=!ok;deck.res=ok?'ok':'no'};
-
-/* ---- 显示和点击 ---- */
-const render=keep=>{const y=scrollY;app.innerHTML=v.tab=='q'?quest():v.tab=='hardware'?`<h1>硬件题</h1><p class="dim">共 ${Q.length} 题。先自己答，再看答案。</p>${filt('')}`:v.tab=='deutsch'?german():home();
- const on=v.tab=='q'?(v.m?'deutsch':v.from):v.tab;document.querySelectorAll('nav a').forEach(a=>a.hash=='#'+on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));scrollTo(0,keep?y:0)};
-const open=(id,m,from)=>{v={tab:'q',id,m:m||'',from:from||(v.tab=='q'?v.from:v.tab),show:false};const h='#'+(m?'d-':'q-')+id.toLowerCase();if(location.hash!=h)history.pushState(null,'',h);render();
- };
-const route=()=>{const h=location.hash.slice(1),m=h.match(/^([dq])-(\w+)$/),id=m&&m[2].toUpperCase();if(m&&byId[id]?.q)return open(id,m[1]=='d'?'1':'','hardware');v={tab:['hardware','deutsch'].includes(h)?h:'today'};if(v.tab=='deutsch'&&sub!='speak'&&!deck)newDeck();render()};
-addEventListener('hashchange',route);addEventListener('popstate',route);
 app.addEventListener('keydown',e=>{const t=e.target.closest('[data-pic]');if(t&&(e.key=='Enter'||e.key==' ')){e.preventDefault();pic=t.dataset.pic;$('#cap').innerHTML=cap()}});
-app.addEventListener('input',e=>{if(e.target.id=='draft'){st.drafts[(v.m?'d':'')+v.id]=e.target.value;local()}if(e.target.id=='find'){find=e.target.value;$('#rows').innerHTML=rows(v.tab=='deutsch'?'1':'');document.querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g==group&&!find))}});
+let ft;
+app.addEventListener('input',e=>{const t=e.target;if(t.id.startsWith('t-')){st.drafts[t.id.slice(2)]=t.value;local();fit(t.parentNode)}if(t.id=='find'){find=t.value;clearTimeout(ft);ft=setTimeout(()=>{document.querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g==group&&!find));start(list())},200)}});
 app.addEventListener('click',e=>{const p=e.target.closest('[data-pic]');if(p){pic=p.dataset.pic;$('#cap').innerHTML=cap();return}
- const b=e.target.closest('button');if(!b)return;const d=b.dataset,m=v.tab=='deutsch'?'1':'';
+ const b=e.target.closest('button');if(!b)return;const d=b.dataset,k=b.closest('article')?.dataset.k;
  if(d.say)return void say(d.say,d.slow);
- if(d.open)return void open(d.open,d.m);
- if(d.back){location.hash='#'+(v.m?'deutsch':v.from=='deutsch'?'hardware':v.from);if(v.tab=='q')route();return}
  if(d.g){group=d.g;find='';return render(1)}
  if(d.only){only=!only;return render(1)}
- if(d.rand!=null){const l=listQ(m);if(l.length)open(l[Math.random()*l.length|0].id,m);return}
- if(d.mark){const k=(v.m?'d':'')+v.id;mark(k,+d.mark);v.msg=`记下了，${WAIT[d.mark]} 天后再出现。`;return render(1)}
- if(d.next){const l=Q.filter(q=>q.g==byId[v.id].g),i=l.findIndex(q=>q.id==v.id),k=q=>st.marks[(v.m?'d':'')+q.id],r=[...l.slice(i+1),...l.slice(0,i)],n=r.find(q=>!k(q))||r[0];return void open(n.id,v.m)}
- if(d.sub){sub=d.sub;find='';if(sub!='speak')newDeck();return render()}
- if(d.cat){cat=d.cat;newDeck();return render(1)}
- if(d.vmark){mark(deck.l[deck.i].id,+d.vmark);deck.i++;deck.open=false;return render(1)}
- if(d.on){if(deck.res)return;deck.got.push(deck.pool.splice(+d.on,1)[0]);settle();return render(1)}
- if(d.off){if(deck.res)return;deck.pool.push(deck.got.splice(+d.off,1)[0]);return render(1)}
- if(b.id=='flip'){deck.open=true;return render(1)}
- if(b.id=='nexts'){deck.i++;deck.tried=false;if(deck.l[deck.i])deal();return render(1)}
- if(b.id=='redo'){deal();return render(1)}
- if(b.id=='again'){newDeck();return render()}
- if(b.id=='show'){v.show=!v.show;return render(1)}
- if(b.id=='check')return void check();
- if(b.id=='copy'){const q=byId[v.id],t=$('#draft').value.trim()||st.ans[(v.m?'d':'')+v.id]?.v.at(-1)?.a;if(!t)return toast('先写一句回答再复制。');return void copy(prompt(q,t,null,v.m),'已复制。打开 Claude 或别的 AI，粘贴发送就行。')}
+ if(d.sub){leave();sub=d.sub;find='';return render()}
+ if(d.cat){cat=d.cat;return render(1)}
+ if(k){
+  if(d.check)return void check(k);
+  if(d.show){shown[k]=!shown[k];return patch(k)}
+  if(d.mark){mark(k,+d.mark);if(k[0]!='V')msgs[k]=`记下了，${WAIT[d.mark]} 天后再出现。`;patch(k);if($('#bars'))$('#bars').innerHTML=bars();return}
+  if(d.clock)return runClock(b);
+  if(d.flip){open[k]=true;return patch(k)}
+  const z=puz[k];
+  if(d.on){z.got.push(z.pool.splice(+d.on,1)[0]);if(!z.pool.length){const ok=z.got.every((i,n)=>z.w[i]==z.w[n]);if(!z.tried)mark(k,ok?2:0);z.tried=true;z.res=ok?'ok':'no'}return patch(k)}
+  if(d.off){if(z.res)return;z.pool.push(z.got.splice(+d.off,1)[0]);return patch(k)}
+  if(d.redo){deal(k);return patch(k)}
+  if(d.copy){const t=area(k).value.trim()||st.ans[k]?.v.at(-1)?.a;if(!t)return toast('先写一句回答再复制。');return void copy(prompt(qOf(k),t,null,k[0]=='d'),'已复制。打开 Claude 或别的 AI，粘贴发送就行。')}
+ }
  if(b.id=='bkup')return void copy(JSON.stringify({marks:st.marks,ans:st.ans}),'备份已复制，粘贴到备忘录里存好。');
  if(b.id=='rest'){$('#restbox').hidden=false;return $('#bk').focus()}
  if(b.id=='restok'){try{const o=JSON.parse($('#bk').value),m={};if(!o.marks||typeof o.marks!='object')throw 0;for(const k in o.marks){const x=o.marks[k];if([0,1,2].includes(x?.g)&&x.t>0)m[k]={g:x.g,t:+x.t}}merge(st.marks,m);for(const k in o.ans||{}){const l=(o.ans[k]?.v||[]).filter(x=>x?.t>0).map(x=>({t:+x.t,a:String(x.a??''),f:String(x.f??'')}));joinAns(k,{v:l})}local();render(1);toast('恢复好了。')}catch(e){toast('这段文字不是完整的备份，请重新复制一次。')}return}
- if(b.id=='clock')return runClock();
 });
 route();
-
 /* ---- 复制和离线使用 ---- */
 async function copy(t,ok){try{await navigator.clipboard.writeText(t);toast(ok)}catch(e){const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();const y=document.execCommand('copy');a.remove();toast(y?ok:'没复制成功，再点一次试试。')}}
 if('serviceWorker'in navigator&&location.protocol=='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
